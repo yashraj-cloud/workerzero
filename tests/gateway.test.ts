@@ -285,6 +285,27 @@ test('local SDK passes through clean arguments and redacts email, phone, SSN and
   } finally { await f.cleanup(); }
 });
 
+test('local guard masks supported sensitive formats without changing ticket references or calling upstream', async () => {
+  const f = await fixture();
+  try {
+    const protect = guardTool('read', (args: { query: string }) => args.query, { token: f.agent, baseUrl: f.base });
+    const cases = [
+      ['email in angle brackets', 'Contact <dev.team+alerts@example.co.uk>.', 'Contact <[REDACTED_EMAIL]>.'],
+      ['parenthesized phone', 'Call (202) 555-0191.', 'Call [REDACTED_PHONE].'],
+      ['country-code phone', 'Call +1 202.555.0191;', 'Call [REDACTED_PHONE];'],
+      ['SSN after a label', 'SSN: 123-45-6789.', 'SSN: [REDACTED_SSN].'],
+      ['OpenAI-style key', 'key=(sk-demo0123456789)', 'key=([REDACTED_KEY])'],
+      ['GitHub-style key', 'token: ghp_123456789012345!', 'token: [REDACTED_KEY]!'],
+      ['Google-style key', 'token=AIza123456789012345678901234567890,', 'token=[REDACTED_KEY],'],
+      ['AWS-style key', 'token=AKIA1234567890ABCDEF.', 'token=[REDACTED_KEY].'],
+      ['ordinary ticket references', 'tickets INC-2026-0019 and PROJ-1234', 'tickets INC-2026-0019 and PROJ-1234'],
+    ] as const;
+
+    for (const [, input, expected] of cases) assert.equal(await protect({ query: input }), expected);
+    assert.equal(f.hits(), 0);
+  } finally { await f.cleanup(); }
+});
+
 test('guard locks the agent on its 21st same-tool call and retains that lock', async () => {
   const f = await fixture({ rate: 50 });
   try {
